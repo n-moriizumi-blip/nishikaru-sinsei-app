@@ -250,6 +250,15 @@
   .message.ok   { display: block; background: #e2f2ea; color: #226b4e; }
   .message.err  { display: block; background: #fbe4e4; color: #92200d; }
   .hidden { display: none !important; }
+
+  /* ── 通信中の読み込みバー（2026-11-12新設） ── */
+  .loadingbar{position:fixed; top:0; left:0; width:100%; height:3px; z-index:9999;
+    overflow:hidden; opacity:0; transition:opacity .15s ease; pointer-events:none;}
+  .loadingbar.show{opacity:1;}
+  .loadingbar .bar{position:absolute; top:0; left:-35%; height:100%; width:35%;
+    background:linear-gradient(90deg, transparent, var(--accent) 50%, transparent);
+    animation:loadingbar-sweep 1.1s ease-in-out infinite;}
+  @keyframes loadingbar-sweep{0%{left:-35%;} 100%{left:100%;}}
   h2 { font-family: var(--display); font-weight: 400; font-size: 15px; margin: 0 0 14px; color: var(--primary); }
   .req-item {
     border: 1px solid var(--line);
@@ -434,6 +443,7 @@
 </style>
 </head>
 <body>
+<div class="loadingbar" id="loadingbar"><div class="bar"></div></div>
 
 <div class="card" id="loginCard">
   <div class="card-header">
@@ -936,6 +946,24 @@
   // アクセス制限の無いタブレット用デプロイのURLを使う（制限ありのデプロイをクロスオリジンで
   // 呼ぶとCORSでブロックされるため。実機検証済み）
   const GAS_URL = 'https://script.google.com/a/macros/nishikaru.co.jp/s/AKfycbzht6wuAjcOKeiGL20sHIEE1ip10b7haJfb5lFNahg7XN-ZBKZtwhxE3sfPhydCA21xYg/exec';
+
+  // ── 通信中の読み込みバー（2026-11-12新設） ──
+  // GAS_URLへのfetch()が1件以上進行中の間、上部にラインが流れるバーを表示する。
+  // 呼び出し元を個別に直す代わりに、fetchそのものを差し替えて一括対応する。
+  (function(){
+    const barEl = document.getElementById('loadingbar');
+    let inFlight = 0;
+    function show(){ inFlight++; if (barEl) barEl.classList.add('show'); }
+    function hide(){ inFlight = Math.max(0, inFlight - 1); if (inFlight === 0 && barEl) barEl.classList.remove('show'); }
+    const nativeFetch = window.fetch;
+    window.fetch = function(url, opts){
+      const isGas = typeof url === 'string' && url.indexOf(GAS_URL) === 0;
+      if (isGas) show();
+      let p = nativeFetch.call(window, url, opts);
+      if (isGas) p = p.finally(hide);
+      return p;
+    };
+  })();
 
   let idToken = null;
   let myEmail = null;
