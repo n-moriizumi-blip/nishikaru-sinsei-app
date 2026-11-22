@@ -1023,6 +1023,41 @@
     return 'background:' + c.bg + ';color:' + c.fg + ';';
   }
 
+  // 2026-11-23新設：「承認済みの申請を編集するには総務に差し戻しを頼むしかなく面倒」との
+  // 現場の声を受けた対応。バックエンドのupdateYukyu/updateZangyou/updateChokkouChokkiは
+  // 元々ステータス制限なく編集でき、承認済みの場合は自動で「承認待」に戻す作りだった
+  // （2026-10-24のコメント参照）。ただし給与の締め日（21日）を過ぎた期間の申請は、総務が
+  // 既に内容を確認済みの可能性があるため、本人が無断で戻せると困る。「対象日が今の集計期間
+  // （21日締め）の中にあるかどうか」だけで線引きする（固定の目安日数は無いため、集計期間の
+  // 計算〈getSheetLabel／getCurrentPeriod、集計.gs〉と同じ「21日」をそのまま流用）
+  function getPeriodStart_(dateStr) {
+    const d = new Date(String(dateStr).replace(/\//g, '-') + 'T00:00:00');
+    const y = d.getFullYear(), m = d.getMonth();
+    return d.getDate() >= 21 ? new Date(y, m, 21) : new Date(y, m - 1, 21);
+  }
+  function isCurrentOrFuturePeriod_(dateStr) {
+    if (!dateStr) return false;
+    return getPeriodStart_(dateStr).getTime() >= getPeriodStart_(todayDateStr_()).getTime();
+  }
+  function todayDateStr_() {
+    const n = new Date();
+    return n.getFullYear() + '/' + String(n.getMonth() + 1).padStart(2, '0') + '/' + String(n.getDate()).padStart(2, '0');
+  }
+  // 本人が承認済み申請を自分で編集できるか（複数日にまたがる申請は開始日基準＝安全側に倒す）
+  function canSelfEditApproved_(req, dateStr) {
+    return !isDairiAdminUser && (req.status === '承認済' || req.status === '仮承認') && isCurrentOrFuturePeriod_(dateStr);
+  }
+  function confirmSelfEditApproved_() {
+    return confirm('この申請は承認済みです。編集すると、いったん「承認待ち」に戻り、総務の再承認が必要になります。\n\nよろしいですか？');
+  }
+  function closedPeriodNoteHtml_() {
+    return '<div style="font-size:12px; color:#7F0000; background:#FCE4D6; border-radius:6px; padding:8px 10px; margin-top:10px; line-height:1.6;">' +
+      '🔒 この期間は締め済みのため、ご自身では編集できません。内容の修正は総務までご連絡ください。</div>';
+  }
+  function editablePeriodNoteHtml_() {
+    return '<div style="font-size:11.5px; color:#274E13; margin-top:9px;">🟢 今期間中は本人で編集できます</div>';
+  }
+
   function getRadioValue(name) {
     const el = document.querySelector('input[name="' + name + '"]:checked');
     return el ? el.value : '';
@@ -1588,7 +1623,11 @@
           // 場合は内容変更時に自動で「承認待」へ戻す作りだったが、この一覧画面側の表示条件が
           // 「承認待」のみに限定しており、本人・代理入力どちらにとっても実際には承認済み等を
           // 編集する手段が無かった。「データベース化」フェーズ2.5）
-          const isWait = req.status === '承認待' || isDairiAdminUser;
+          // 2026-11-23追加：「対象日が今の集計期間（21日締め）内」なら、承認済みでも本人が
+          // 自分で編集できるようにした（canSelfEditApproved_参照。総務への差し戻し依頼が不要に）
+          const selfEditable = canSelfEditApproved_(req, req.taishouDate);
+          const isWait = req.status === '承認待' || isDairiAdminUser || selfEditable;
+          const isApproved = req.status === '承認済' || req.status === '仮承認';
           const div = document.createElement('div');
           div.className = 'req-item';
           div.innerHTML =
@@ -1599,8 +1638,14 @@
             const btn = document.createElement('button');
             btn.className = 'req-edit-btn';
             btn.textContent = '編集する';
-            btn.addEventListener('click', () => startEditingZangyou(req));
+            btn.addEventListener('click', () => {
+              if (selfEditable && !confirmSelfEditApproved_()) return;
+              startEditingZangyou(req);
+            });
             div.appendChild(btn);
+            if (selfEditable) div.insertAdjacentHTML('beforeend', editablePeriodNoteHtml_());
+          } else if (isApproved && !isDairiAdminUser) {
+            div.insertAdjacentHTML('beforeend', closedPeriodNoteHtml_());
           }
           listEl.appendChild(div);
         });
@@ -1908,7 +1953,11 @@
           // 場合は内容変更時に自動で「承認待」へ戻す作りだったが、この一覧画面側の表示条件が
           // 「承認待」のみに限定しており、本人・代理入力どちらにとっても実際には承認済み等を
           // 編集する手段が無かった。「データベース化」フェーズ2.5）
-          const isWait = req.status === '承認待' || isDairiAdminUser;
+          // 2026-11-23追加：対象期間の開始日が今の集計期間（21日締め）内なら、承認済みでも
+          // 本人が自分で編集できるようにした（複数日の場合は開始日基準＝安全側に倒す）
+          const selfEditable = canSelfEditApproved_(req, req.startDate);
+          const isWait = req.status === '承認待' || isDairiAdminUser || selfEditable;
+          const isApproved = req.status === '承認済' || req.status === '仮承認';
           const period = req.startDate + (req.endDate !== req.startDate ? '〜' + req.endDate : '');
           const times = (req.shukkinTime ? '出勤：' + req.shukkinTime + '　' : '') + (req.taikinTime ? '退勤：' + req.taikinTime : '');
           const div = document.createElement('div');
@@ -1921,8 +1970,14 @@
             const btn = document.createElement('button');
             btn.className = 'req-edit-btn';
             btn.textContent = '編集する';
-            btn.addEventListener('click', () => startEditingChokkouChokki(req));
+            btn.addEventListener('click', () => {
+              if (selfEditable && !confirmSelfEditApproved_()) return;
+              startEditingChokkouChokki(req);
+            });
             div.appendChild(btn);
+            if (selfEditable) div.insertAdjacentHTML('beforeend', editablePeriodNoteHtml_());
+          } else if (isApproved && !isDairiAdminUser) {
+            div.insertAdjacentHTML('beforeend', closedPeriodNoteHtml_());
           }
           listEl.appendChild(div);
         });
@@ -2520,7 +2575,11 @@
           // 場合は内容変更時に自動で「承認待」へ戻す作りだったが、この一覧画面側の表示条件が
           // 「承認待」のみに限定しており、本人・代理入力どちらにとっても実際には承認済み等を
           // 編集する手段が無かった。「データベース化」フェーズ2.5）
-          const isWait = req.status === '承認待' || isDairiAdminUser;
+          // 2026-11-23追加：対象期間の開始日が今の集計期間（21日締め）内なら、承認済みでも
+          // 本人が自分で編集できるようにした（複数日の場合は開始日基準＝安全側に倒す）
+          const selfEditable = canSelfEditApproved_(req, req.startDate);
+          const isWait = req.status === '承認待' || isDairiAdminUser || selfEditable;
+          const isApproved = req.status === '承認済' || req.status === '仮承認';
           const period = req.startDate + (req.endDate !== req.startDate ? '〜' + req.endDate : '');
           const detailLine = req.riyu ? '理由：' + req.riyu : (req.detail ? '詳細：' + req.detail : '');
           // 2026-10-24新設：弔事・慶事・欠勤控除は申請種別（遅刻等）だけでは種別が分からない
@@ -2536,8 +2595,14 @@
             const btn = document.createElement('button');
             btn.className = 'req-edit-btn';
             btn.textContent = '編集する';
-            btn.addEventListener('click', () => startEditingYukyu(req));
+            btn.addEventListener('click', () => {
+              if (selfEditable && !confirmSelfEditApproved_()) return;
+              startEditingYukyu(req);
+            });
             div.appendChild(btn);
+            if (selfEditable) div.insertAdjacentHTML('beforeend', editablePeriodNoteHtml_());
+          } else if (isApproved && !isDairiAdminUser) {
+            div.insertAdjacentHTML('beforeend', closedPeriodNoteHtml_());
           }
           listEl.appendChild(div);
         });
