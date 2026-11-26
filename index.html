@@ -1243,10 +1243,13 @@
           const isWait = req.status === '承認待' || isDairiAdminUser;
           const div = document.createElement('div');
           div.className = 'req-item';
+          // 2026-11-26新設：「修正後の時間だけでなく修正前（現在の記録）も見たい」との
+          // 要望に対応。サーバー側が対象の打刻を一意に特定できた時だけgenzaiTimeを返す
+          const jikanLabel = req.genzaiTime ? req.genzaiTime + ' → ' + req.jissaiTime : req.jissaiTime;
           div.innerHTML =
             '<div class="row"><strong>' + req.taishouDate + '　' + req.content + '</strong>' +
             '<span class="req-status" style="' + statusBadgeStyle(req.status) + '">' + req.status + '</span></div>' +
-            '<div>' + (req.jissaiTime ? '正しい時刻：' + req.jissaiTime + '　' : '') + '理由：' + req.riyu + '</div>';
+            '<div>' + (req.jissaiTime ? '時刻：' + jikanLabel + '　' : '') + '理由：' + req.riyu + '</div>';
           if (isWait) {
             const btn = document.createElement('button');
             btn.className = 'req-edit-btn';
