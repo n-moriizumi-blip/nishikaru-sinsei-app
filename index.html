@@ -783,6 +783,9 @@
     <label class="radio-pill"><input type="radio" name="yukyuKbn" value="特別休暇（弔事）"> 弔事</label>
     <label class="radio-pill"><input type="radio" name="yukyuKbn" value="特別休暇（慶事）"> 慶事</label>
     <label class="radio-pill"><input type="radio" name="yukyuKbn" value="傷病等特別休暇"> 傷病等</label>
+    <!-- 2026-12-05新設：介護休暇（年40時間、繰越なし、1時間単位）。弔事・慶事と同じく
+         申請種別（1日〜時間単位）を持つが、起算日・使用期限・喪主は無い -->
+    <label class="radio-pill"><input type="radio" name="yukyuKbn" value="特別休暇（介護）"> 介護</label>
   </div>
 
   <div id="yukyuShinseiArea" class="hidden">
@@ -883,6 +886,18 @@
       <label class="radio-pill"><input type="radio" name="yukyuZokugaraKeiji" value="本人が結婚"> 本人が結婚</label>
       <label class="radio-pill"><input type="radio" name="yukyuZokugaraKeiji" value="兄弟（配偶者の兄弟も）"> 兄弟<span class="pill-sub">（配偶者の兄弟も）</span></label>
       <label class="radio-pill"><input type="radio" name="yukyuZokugaraKeiji" value="子"> 子</label>
+    </div>
+  </div>
+
+  <!-- 2026-12-05新設：介護休暇の続柄（起算日・喪主は無いため続柄のみ） -->
+  <div id="yukyuZokugaraKaigoArea" class="hidden">
+    <label>続柄（介護の対象となるご家族）</label>
+    <div class="radio-group" id="yukyuZokugaraKaigoGroup">
+      <label class="radio-pill"><input type="radio" name="yukyuZokugaraKaigo" value="配偶者"> 配偶者</label>
+      <label class="radio-pill"><input type="radio" name="yukyuZokugaraKaigo" value="父母"> 父母</label>
+      <label class="radio-pill"><input type="radio" name="yukyuZokugaraKaigo" value="子"> 子</label>
+      <label class="radio-pill"><input type="radio" name="yukyuZokugaraKaigo" value="配偶者の父母"> 配偶者の父母</label>
+      <label class="radio-pill"><input type="radio" name="yukyuZokugaraKaigo" value="祖父母"> 祖父母</label>
     </div>
   </div>
 
@@ -2163,10 +2178,12 @@
   // 欠勤控除と同じ仕組みを流用）。傷病等特別休暇は従来通り連続取得が原則のため対象外のまま
   // （実働時間から消化日数を自動計算する既存の仕組みで、半日が混在する連続休暇にも対応できる）
   // 2026-10-29追加：積立有給も同じ理由（就業規則変更で2時間単位取得が可能になった）で追加
-  const YUKYU_GROUP_KBN = ['通常有給', '積立有給（傷病・介護のみ）', '欠勤控除', '欠勤控除（労災）', '特別休暇（弔事）', '特別休暇（慶事）'];
+  // 2026-12-05追加：介護休暇も同じ仕組み（申請種別1日〜時間単位・2時間単位→1時間単位は
+  // サーバー側roundToKaigoUnit_で区別）に乗せる
+  const YUKYU_GROUP_KBN = ['通常有給', '積立有給（傷病・介護のみ）', '欠勤控除', '欠勤控除（労災）', '特別休暇（弔事）', '特別休暇（慶事）', '特別休暇（介護）'];
   // 2026-10-29新設：午前休・午後休（0.5日単位）を出す対象。欠勤控除系は半休を使わない運用
-  // のため対象外のまま（従来通り）
-  const HALFDAY_ENABLED_KBN = ['通常有給', '積立有給（傷病・介護のみ）', '特別休暇（弔事）', '特別休暇（慶事）'];
+  // のため対象外のまま（従来通り）。2026-12-05追加：介護休暇も丸1日・半日を含めて使える
+  const HALFDAY_ENABLED_KBN = ['通常有給', '積立有給（傷病・介護のみ）', '特別休暇（弔事）', '特別休暇（慶事）', '特別休暇（介護）'];
   const YUKYU_TIME_TYPES = ['遅刻', '早退', '中抜け', '遅刻・中抜け＋早退'];
   // 2026-08-23新設：早退・午後休・遅刻中抜け＋早退・中抜けの対象日が「当日」のときだけ、
   // 送信前に一声かけてもらうための注意書きを表示する（種別によって文言を変える）
@@ -2197,11 +2214,12 @@
     const isChouji     = kbn === '特別休暇（弔事）';
     const isKeiji      = kbn === '特別休暇（慶事）';
     const isShoubyou   = kbn === '傷病等特別休暇';
-    const isTokubetsu  = isChouji || isKeiji || isShoubyou;
+    const isKaigo      = kbn === '特別休暇（介護）'; // 2026-12-05新設
+    const isTokubetsu  = isChouji || isKeiji || isShoubyou || isKaigo;
     // 2026-10-24新設（フェーズ3.5）：欠勤控除2段階UIの同期用
     const isKekkin     = kbn === '欠勤控除' || kbn === '欠勤控除（労災）';
     return {
-      kbn, shinsei, isYukyuGroup, isTsumitate, isChouji, isKeiji, isShoubyou, isTokubetsu, isKekkin,
+      kbn, shinsei, isYukyuGroup, isTsumitate, isChouji, isKeiji, isShoubyou, isKaigo, isTokubetsu, isKekkin,
       // 2026-10-24変更：弔事・慶事がisYukyuGroupに入ったため、isFullDayを「isTokubetsu
       // （弔事・慶事・傷病等まとめて）」から「isShoubyou（傷病等のみ、申請種別の選択肢が
       // 無く常に開始日〜終了日）」に変更。弔事・慶事は申請種別で「1日」を選んだ時だけ
@@ -2246,14 +2264,17 @@
     applyYukyuTimeInputsState();
     updateYukyuDurationPreview();
 
-    document.getElementById('yukyuKisanArea').classList.toggle('hidden', !b.isTokubetsu);
+    // 2026-12-05追加：介護休暇は起算日・使用期限が無い（年40時間の単純な枠）ため、
+    // isTokubetsuではなく弔事・慶事・傷病等の3つだけで判定する
+    document.getElementById('yukyuKisanArea').classList.toggle('hidden', !(b.isChouji || b.isKeiji || b.isShoubyou));
     document.getElementById('yukyuKisanHint').textContent =
       b.isChouji ? '※お亡くなりになった日など、休暇の起算日を入力してください。' :
       b.isKeiji  ? '※結婚式の日など、休暇の起算日を入力してください。' :
       b.isShoubyou ? '※医師の診察を受けた日など、休暇の起算日を入力してください。' : '';
     document.getElementById('yukyuZokugaraChoujiArea').classList.toggle('hidden', !b.isChouji);
     document.getElementById('yukyuZokugaraKeijiArea').classList.toggle('hidden', !b.isKeiji);
-    document.getElementById('yukyuZokugaraDetailArea').classList.toggle('hidden', !(b.isChouji || b.isKeiji));
+    document.getElementById('yukyuZokugaraKaigoArea').classList.toggle('hidden', !b.isKaigo);
+    document.getElementById('yukyuZokugaraDetailArea').classList.toggle('hidden', !(b.isChouji || b.isKeiji || b.isKaigo));
     document.getElementById('yukyuMoshuArea').classList.toggle('hidden', !b.isChouji);
     document.getElementById('yukyuShoubyouArea').classList.toggle('hidden', !b.isShoubyou);
 
@@ -2542,6 +2563,10 @@
     if ([120, 240, 360].indexOf(totalMin) !== -1) return totalMin;
     return Math.min(360, Math.ceil(totalMin / 120) * 120);
   }
+  // 2026-12-05新設：介護休暇だけは2時間単位ではなく1時間単位（GAS側roundToKaigoUnit_と同じ）
+  function roundToKaigoUnit(totalMin) {
+    return Math.ceil(totalMin / 60) * 60;
+  }
 
   // 入力中の時刻から、送信するとどれくらいの時間になるかをその場で計算して表示する
   function updateYukyuDurationPreview() {
@@ -2553,10 +2578,13 @@
     let text = '⏱ この内容だと ' + Math.floor(totalMin / 60) + '時間' + (totalMin % 60) + '分の申請になります。';
     // 欠勤控除（労災含む）は2/4/6時間単位ルールの対象外（GAS側buildYukyuSubmission_と同じ判定）
     const isKekkinKoujo = b.kbn === '欠勤控除' || b.kbn === '欠勤控除（労災）';
-    const shokaMin = roundToJikankyuUnit(totalMin);
+    // 2026-12-05追加：介護休暇だけは1時間単位
+    const isKaigoUnit = b.kbn === '特別休暇（介護）';
+    const shokaMin = isKaigoUnit ? roundToKaigoUnit(totalMin) : roundToJikankyuUnit(totalMin);
     if (!isKekkinKoujo && shokaMin !== totalMin) {
       el.classList.add('warn');
-      text += '\n就業規則では2/4/6時間単位のため、送信すると ' + Math.floor(shokaMin / 60) + '時間' + (shokaMin % 60) + '分 として申請されます。';
+      const unitLabel = isKaigoUnit ? '1時間単位' : '2/4/6時間単位';
+      text += '\n就業規則では' + unitLabel + 'のため、送信すると ' + Math.floor(shokaMin / 60) + '時間' + (shokaMin % 60) + '分 として申請されます。';
     } else {
       el.classList.remove('warn');
     }
@@ -2656,6 +2684,9 @@
     if (b.isKeiji) {
       setRadioValue('yukyuZokugaraKeiji', req.zokugaraChoice || '');
     }
+    if (b.isKaigo) {
+      setRadioValue('yukyuZokugaraKaigo', req.zokugaraChoice || '');
+    }
     document.getElementById('yukyuZokugaraDetail').value = (req.zokugara || '').replace('【喪主】', '');
     document.getElementById('yukyuShoubyoumei').value = req.detail || '';
 
@@ -2683,6 +2714,7 @@
     });
     setRadioValue('yukyuZokugaraChouji', '');
     setRadioValue('yukyuZokugaraKeiji', '');
+    setRadioValue('yukyuZokugaraKaigo', '');
     setRadioValue('yukyuMoshu', '');
     setRadioValue('yukyuRiyuPreset', '');
     document.getElementById('yukyuRiyu').disabled = false; // 2026-10-24新設：プリセット選択で無効化されていた場合に戻す
@@ -2738,7 +2770,7 @@
       w2s: document.getElementById('yukyuW2s').value,
       w2e: document.getElementById('yukyuW2e').value,
       kisan: document.getElementById('yukyuKisan').value ? document.getElementById('yukyuKisan').value.replace(/-/g, '/') : '',
-      zokugara: b.isChouji ? getRadioValue('yukyuZokugaraChouji') : (b.isKeiji ? getRadioValue('yukyuZokugaraKeiji') : ''),
+      zokugara: b.isChouji ? getRadioValue('yukyuZokugaraChouji') : (b.isKeiji ? getRadioValue('yukyuZokugaraKeiji') : (b.isKaigo ? getRadioValue('yukyuZokugaraKaigo') : '')),
       zokugaraDetail: document.getElementById('yukyuZokugaraDetail').value.trim(),
       moshu: b.isChouji ? getRadioValue('yukyuMoshu') : '',
       shoubyoumei: document.getElementById('yukyuShoubyoumei').value.trim(),
@@ -2768,6 +2800,10 @@
     if (b.isShoubyou && (!payload.kisan || !payload.shoubyoumei)) {
       messageEl.className = 'message err'; messageEl.textContent = '起算日・傷病名などを入力してください。'; return;
     }
+    // 2026-12-05新設：介護休暇は起算日が無いため続柄のみ必須
+    if (b.isKaigo && !payload.zokugara) {
+      messageEl.className = 'message err'; messageEl.textContent = '続柄を入力してください。'; return;
+    }
     if (!b.isTokubetsu && !payload.riyu) {
       messageEl.className = 'message err'; messageEl.textContent = '理由・備考を入力してください。'; return;
     }
@@ -2778,11 +2814,14 @@
     if (b.isTimeType && b.kbn !== '欠勤控除' && b.kbn !== '欠勤控除（労災）') {
       const totalMin = computeYukyuDurationMin();
       if (totalMin !== null) {
-        const shokaMin = roundToJikankyuUnit(totalMin);
+        // 2026-12-05追加：介護休暇だけは1時間単位
+        const isKaigoUnit = b.kbn === '特別休暇（介護）';
+        const shokaMin = isKaigoUnit ? roundToKaigoUnit(totalMin) : roundToJikankyuUnit(totalMin);
         if (shokaMin !== totalMin) {
+          const unitLabel = isKaigoUnit ? '1時間単位' : '2/4/6時間単位';
           const ok = confirm(
             '入力内容だと休む時間の合計が' + Math.floor(totalMin / 60) + '時間' + (totalMin % 60) + '分になります。\n' +
-            '就業規則では2/4/6時間単位のため、' + Math.floor(shokaMin / 60) + '時間として申請されます。\n\n' +
+            '就業規則では' + unitLabel + 'のため、' + Math.floor(shokaMin / 60) + '時間として申請されます。\n\n' +
             'このまま送信しますか？'
           );
           if (!ok) return;
@@ -2867,6 +2906,7 @@
         infoItem('積立有給 残日数', data.yukyu.tsumitateZan + '日') +
         infoItem('消化済み日数', data.yukyu.shokaNissu + '日') +
         infoItem('勤続年数', data.yukyu.kinzokuNen || '-') +
+        infoItem('介護休暇 残時間', (data.yukyu.kaigoZanJikan || 0) + '時間') + // 2026-12-05新設
         '</div>';
     }
 
