@@ -1763,7 +1763,7 @@
       .then((data) => {
         if (data.success) {
           messageEl.className = 'message ok';
-          messageEl.textContent = (isEditing ? '更新しました' : '送信しました') + '（申請ID：' + data.appId + '）。総務の確認をお待ちください。';
+          messageEl.textContent = (isEditing ? '更新しました' : '送信しました') + '（申請ID：' + data.appId + '）。社長の確認をお待ちください。';
           stopEditingZangyou();
           loadZangyouRequests();
         } else {
@@ -2099,7 +2099,7 @@
       .then((data) => {
         if (data.success) {
           messageEl.className = 'message ok';
-          messageEl.textContent = (isEditing ? '更新しました' : '送信しました') + '（申請ID：' + data.appId + '）。総務の確認をお待ちください。';
+          messageEl.textContent = (isEditing ? '更新しました' : '送信しました') + '（申請ID：' + data.appId + '）。社長の確認をお待ちください。';
           stopEditingChokkouChokki();
           loadChokkouChokkiRequests();
         } else {
@@ -2862,7 +2862,7 @@
       .then((data) => {
         if (data.success) {
           messageEl.className = 'message ok';
-          messageEl.textContent = (isEditing ? '更新しました' : '送信しました') + '（申請ID：' + data.appId + '）。総務の確認をお待ちください。';
+          messageEl.textContent = (isEditing ? '更新しました' : '送信しました') + '（申請ID：' + data.appId + '）。社長の確認をお待ちください。';
           stopEditingYukyu();
           loadYukyuRequests();
         } else {
