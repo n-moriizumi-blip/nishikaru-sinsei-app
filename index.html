@@ -460,6 +460,37 @@
   .info-item .info-label { font-size: 11.5px; color: var(--ink-dim); margin-bottom: 2px; }
   .info-item .info-value { font-size: 19px; font-weight: 700; color: var(--primary); font-family: var(--mono); font-variant-numeric: tabular-nums; }
   .req-item.clickable { cursor: pointer; }
+  /* ── 確認ダイアログ（2026-12-22新設。ブラウザ標準のconfirm()の代わり。askDialog_参照） ── */
+  .dlg-overlay {
+    position: fixed; inset: 0; z-index: 1000;
+    display: flex; align-items: center; justify-content: center;
+    padding: 20px;
+    background: rgba(38,32,22,.58);
+  }
+  .dlg-overlay[hidden] { display: none; }
+  .dlg {
+    width: 100%; max-width: 400px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-left: 8px solid var(--accent);
+    border-radius: var(--radius-s) var(--radius-l) var(--radius-l) var(--radius-s);
+    box-shadow: 0 4px 0 var(--line), 0 18px 40px rgba(38,32,22,.35);
+    padding: 20px 20px 18px;
+  }
+  .dlg-title { font-family: var(--display); font-weight: 400; font-size: 17px; margin: 0 0 12px; color: var(--primary); letter-spacing: .02em; }
+  .dlg-body { font-size: 14px; line-height: 1.75; color: var(--ink); }
+  .dlg-body p { margin: 0 0 8px; }
+  .dlg-body p:last-child { margin-bottom: 0; }
+  .dlg-body strong { color: var(--primary); }
+  .dlg-actions { display: flex; gap: 10px; margin-top: 18px; }
+  .dlg-btn {
+    flex: 1; padding: 12px 10px; font-size: 14px; font-weight: 700; font-family: inherit;
+    border-radius: var(--radius-m); cursor: pointer;
+  }
+  .dlg-btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .dlg-btn.cancel { background: var(--field); color: var(--ink-dim); border: 1px solid var(--line); }
+  .dlg-btn.ok { background: var(--primary); color: var(--primary-ink); border: none; box-shadow: 0 3px 0 #0F2132; }
+  .dlg-btn.ok:active { transform: translateY(2px); box-shadow: 0 1px 0 #0F2132; }
 </style>
 </head>
 <body>
@@ -1082,8 +1113,52 @@
   function canSelfEditApproved_(req, dateStr) {
     return !isDairiAdminUser && (req.status === '承認済' || req.status === '仮承認') && isCurrentOrFuturePeriod_(dateStr);
   }
+  // 2026-12-22新設：ブラウザ標準のconfirm()の代わりの確認ダイアログ。Promise<boolean>を返す
+  // （await必須）。Esc・枠外クリック・キャンセルはfalse。既定のフォーカスはキャンセル側
+  // （誤ってEnterを押しても「進む」にならない）
+  function askDialog_(opts) {
+    return new Promise((resolve) => {
+      const overlay = document.createElement('div');
+      overlay.className = 'dlg-overlay';
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-modal', 'true');
+      const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      const paras = (opts.paragraphs || []).map((p) => '<p>' + esc(p) + '</p>').join('');
+      overlay.innerHTML =
+        '<div class="dlg">' +
+          '<h2 class="dlg-title">' + esc(opts.title || '確認') + '</h2>' +
+          '<div class="dlg-body">' + paras + '</div>' +
+          '<div class="dlg-actions">' +
+            '<button type="button" class="dlg-btn cancel">' + esc(opts.cancelLabel || 'やめる') + '</button>' +
+            '<button type="button" class="dlg-btn ok">' + esc(opts.okLabel || '進める') + '</button>' +
+          '</div>' +
+        '</div>';
+      const prevFocus = document.activeElement;
+      const done = (result) => {
+        document.removeEventListener('keydown', onKey, true);
+        overlay.remove();
+        if (prevFocus && prevFocus.focus) prevFocus.focus();
+        resolve(result);
+      };
+      const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); done(false); } };
+      document.addEventListener('keydown', onKey, true);
+      overlay.addEventListener('click', (e) => { if (e.target === overlay) done(false); });
+      overlay.querySelector('.cancel').addEventListener('click', () => done(false));
+      overlay.querySelector('.ok').addEventListener('click', () => done(true));
+      document.body.appendChild(overlay);
+      overlay.querySelector('.cancel').focus();
+    });
+  }
   function confirmSelfEditApproved_() {
-    return confirm('この申請は承認済みです。編集すると、いったん「承認待ち」に戻り、総務の再承認が必要になります。\n\nよろしいですか？');
+    return askDialog_({
+      title: 'この申請は承認済みです',
+      paragraphs: [
+        '編集すると、いったん「承認待ち」に戻ります。総務の再承認が必要になります。',
+        'このまま編集しますか？'
+      ],
+      okLabel: '編集する',
+      cancelLabel: 'やめる'
+    });
   }
   function closedPeriodNoteHtml_() {
     return '<div style="font-size:12px; color:#7F0000; background:#FCE4D6; border-radius:6px; padding:8px 10px; margin-top:10px; line-height:1.6;">' +
@@ -1676,8 +1751,8 @@
             const btn = document.createElement('button');
             btn.className = 'req-edit-btn';
             btn.textContent = '編集する';
-            btn.addEventListener('click', () => {
-              if (selfEditable && !confirmSelfEditApproved_()) return;
+            btn.addEventListener('click', async () => {
+              if (selfEditable && !(await confirmSelfEditApproved_())) return;
               startEditingZangyou(req);
             });
             div.appendChild(btn);
@@ -2008,8 +2083,8 @@
             const btn = document.createElement('button');
             btn.className = 'req-edit-btn';
             btn.textContent = '編集する';
-            btn.addEventListener('click', () => {
-              if (selfEditable && !confirmSelfEditApproved_()) return;
+            btn.addEventListener('click', async () => {
+              if (selfEditable && !(await confirmSelfEditApproved_())) return;
               startEditingChokkouChokki(req);
             });
             div.appendChild(btn);
@@ -2646,8 +2721,8 @@
             const btn = document.createElement('button');
             btn.className = 'req-edit-btn';
             btn.textContent = '編集する';
-            btn.addEventListener('click', () => {
-              if (selfEditable && !confirmSelfEditApproved_()) return;
+            btn.addEventListener('click', async () => {
+              if (selfEditable && !(await confirmSelfEditApproved_())) return;
               startEditingYukyu(req);
             });
             div.appendChild(btn);
@@ -2749,7 +2824,7 @@
 
   document.getElementById('yukyuCancelEditBtn').addEventListener('click', stopEditingYukyu);
 
-  document.getElementById('yukyuSubmitBtn').addEventListener('click', () => {
+  document.getElementById('yukyuSubmitBtn').addEventListener('click', async () => {
     const jizenGo = getRadioValue('yukyuJizenGo');
     const b = yukyuBranch();
     const messageEl = document.getElementById('yukyuMessage');
@@ -2839,11 +2914,16 @@
         const shokaMin = isKaigoUnit ? roundToKaigoUnit(totalMin) : roundToJikankyuUnit(totalMin);
         if (shokaMin !== totalMin) {
           const unitLabel = isKaigoUnit ? '1時間単位' : '2/4/6時間単位';
-          const ok = confirm(
-            '入力内容だと休む時間の合計が' + Math.floor(totalMin / 60) + '時間' + (totalMin % 60) + '分になります。\n' +
-            '就業規則では' + unitLabel + 'のため、' + Math.floor(shokaMin / 60) + '時間として申請されます。\n\n' +
-            'このまま送信しますか？'
-          );
+          const ok = await askDialog_({
+            title: '休む時間が切り上げになります',
+            paragraphs: [
+              '入力内容だと、休む時間の合計は' + Math.floor(totalMin / 60) + '時間' + (totalMin % 60) + '分です。',
+              '就業規則では' + unitLabel + 'のため、' + Math.floor(shokaMin / 60) + '時間として申請されます。',
+              'このまま送信しますか？'
+            ],
+            okLabel: '送信する',
+            cancelLabel: '入力に戻る'
+          });
           if (!ok) return;
         }
       }
